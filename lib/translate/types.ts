@@ -1,4 +1,4 @@
-import { Settings } from '../settings'
+import type { Settings } from '../settings'
 
 export interface Translator {
   name: Settings['engine']

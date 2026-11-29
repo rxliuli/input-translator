@@ -11,11 +11,11 @@ import {
   getDefaultSettings,
   getSettings,
   setSyncSettings,
-  Settings,
+  type Settings,
 } from '@/lib/settings'
 import { messaging } from '@/lib/messaging'
 import { IMP_CONNECT_URL } from '@/lib/imp'
-import { cn } from '@/lib/utils'
+import { cn } from 'cn'
 import { FaDiscord } from 'react-icons/fa'
 import { ExternalLink } from 'lucide-react'
 import { Button } from '@/components/ui/button'

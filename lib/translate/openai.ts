@@ -1,5 +1,5 @@
-import { getMergedSettings, Settings } from '../settings'
-import { Translator } from './types'
+import { getMergedSettings, type Settings } from '../settings'
+import type { Translator } from './types'
 
 const newModels = [
   'gpt-5-nano',

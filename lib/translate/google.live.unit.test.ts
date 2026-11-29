@@ -36,9 +36,9 @@ describe('google (live)', { timeout: 30_000 }, () => {
     const out = await google.translate('你好\n\n世界很大。', { to: 'en' })
     const lines = out.split('\n')
     expect(lines).toHaveLength(3)
-    expect(norm(lines[0])).toBe('hello')
+    expect(norm(lines[0] ?? '')).toBe('hello')
     expect(lines[1]).toBe('')
-    expect(norm(lines[2])).toContain('world')
+    expect(norm(lines[2] ?? '')).toContain('world')
   })
 
   it('translates into Chinese', async () => {

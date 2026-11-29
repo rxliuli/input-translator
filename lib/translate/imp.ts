@@ -1,6 +1,6 @@
 import { getMergedSettings } from '../settings'
 import { IMP_API_BASE } from '../imp'
-import { Translator } from './types'
+import type { Translator } from './types'
 
 /**
  * An error from the Imp Credits service, carrying the HTTP status so callers

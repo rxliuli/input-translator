@@ -34,7 +34,9 @@ describe('translateGoogle', () => {
 
     expect(result.texts).toEqual(['你好世界'])
     expect(result.detectedLang).toBe('en')
-    const [url, init] = fetchMock.mock.calls[0]
+    const firstCall = fetchMock.mock.calls[0]
+    expect(firstCall).toBeDefined()
+    const [url, init] = firstCall!
     expect(new URL(url).pathname).toBe('/translate_a/single')
     expect(init.method).toBe('POST')
     const params = requestParams(url, init)
@@ -123,8 +125,10 @@ describe('google translator', () => {
   function stubLineTranslations(map: Record<string, string>) {
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
       const q = requestParams(url, init).get('q')!
-      if (!(q in map)) throw new Error(`unexpected q: ${JSON.stringify(q)}`)
-      return gtxResponse([[map[q], q]])
+      const translated = map[q]
+      if (translated === undefined)
+        throw new Error(`unexpected q: ${JSON.stringify(q)}`)
+      return gtxResponse([[translated, q]])
     })
     vi.stubGlobal('fetch', fetchMock)
     return fetchMock

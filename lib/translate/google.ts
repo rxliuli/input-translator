@@ -1,4 +1,4 @@
-import { TranslationResult, Translator } from './types'
+import type { TranslationResult, Translator } from './types'
 
 // Same endpoint translate.google.com's "gtx" client uses. No API key or token
 // needed. `dt=t` asks for the translation segments, `dt=qca` enables Google's
@@ -72,8 +72,8 @@ export const google: Translator = {
       options.to,
     )
     const out = [...lines]
-    indexed.forEach(({ i }, j) => {
-      out[i] = result.texts[j]
+    indexed.forEach(({ i, line }, j) => {
+      out[i] = result.texts[j] ?? line
     })
     return out.join('\n')
   },

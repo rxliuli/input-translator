@@ -1,4 +1,4 @@
-import { OptionalKeysOf } from 'type-fest'
+import type { OptionalKeysOf } from 'type-fest'
 
 export interface Settings {
   to?: string

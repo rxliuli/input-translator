@@ -1,4 +1,4 @@
-import { TranslationResult, Translator } from './types'
+import type { TranslationResult, Translator } from './types'
 
 // Microsoft retired the legacy Edge translation pipeline
 // (edge.microsoft.com/translate/auth) on 2026-07-30, so this now goes through
@@ -127,6 +127,10 @@ export async function translateMicrosoft(
 export const microsoft: Translator = {
   name: 'microsoft',
   async translate(text, options) {
-    return (await translateMicrosoft([text], options.to)).texts[0]
+    const [translated] = (await translateMicrosoft([text], options.to)).texts
+    if (translated === undefined) {
+      throw new Error('Microsoft translate returned no result')
+    }
+    return translated
   },
 }

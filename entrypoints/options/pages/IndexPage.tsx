@@ -4,10 +4,13 @@ import {
   NativeSelectOption,
 } from '@/components/ui/native-select'
 import { langs } from './constants/lang'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import {
+  DEFAULT_TIMEOUT_SECONDS,
+  MAX_TIMEOUT_SECONDS,
+  MIN_TIMEOUT_SECONDS,
   getDefaultSettings,
   getSettings,
   setSyncSettings,
@@ -25,12 +28,19 @@ const defaultSettings = getDefaultSettings()
 
 export function IndexPage() {
   const [settings, setSettings] = useState<Settings>({})
+  const [timeoutInput, setTimeoutInput] = useState<string>('')
+  const timeoutFocusedRef = useRef(false)
 
   useEffect(() => {
     ;(async () => {
       const settings = await getSettings()
       if (settings) {
         setSettings(settings)
+        if (!timeoutFocusedRef.current) {
+          setTimeoutInput(
+            settings.timeout !== undefined ? String(settings.timeout) : '',
+          )
+        }
       }
     })()
   }, [])
@@ -43,7 +53,14 @@ export function IndexPage() {
     const listener = () => {
       ;(async () => {
         const settings = await getSettings()
-        if (settings) setSettings(settings)
+        if (settings) {
+          setSettings(settings)
+          if (!timeoutFocusedRef.current) {
+            setTimeoutInput(
+              settings.timeout !== undefined ? String(settings.timeout) : '',
+            )
+          }
+        }
       })()
     }
     browser.storage.onChanged.addListener(listener)
@@ -58,6 +75,28 @@ export function IndexPage() {
     setSettings(newSettings)
     console.log('Saving settings:', newSettings)
     await setSyncSettings(newSettings)
+  }
+
+  function handleTimeoutChange(e: React.ChangeEvent<HTMLInputElement>) {
+    if (e.target.validity?.badInput) {
+      return
+    }
+    const raw = e.target.value
+    setTimeoutInput(raw)
+    if (raw.trim() === '') {
+      void handleChange({ timeout: undefined })
+      return
+    }
+    const parsed = Number(raw)
+    if (
+      !Number.isFinite(parsed) ||
+      !Number.isInteger(parsed) ||
+      parsed < MIN_TIMEOUT_SECONDS
+    ) {
+      return
+    }
+    const clamped = Math.min(MAX_TIMEOUT_SECONDS, parsed)
+    void handleChange({ timeout: clamped })
   }
 
   return (
@@ -128,6 +167,29 @@ export function IndexPage() {
         )}
 
         {settings.engine === 'imp' && <ImpCreditsSection settings={settings} />}
+
+        <div className="grid gap-2">
+          <Label htmlFor="timeout">Timeout (seconds)</Label>
+          <Input
+            id="timeout"
+            type="number"
+            min={MIN_TIMEOUT_SECONDS}
+            max={MAX_TIMEOUT_SECONDS}
+            step={1}
+            placeholder={String(DEFAULT_TIMEOUT_SECONDS)}
+            value={timeoutInput}
+            onFocus={() => {
+              timeoutFocusedRef.current = true
+            }}
+            onBlur={() => {
+              timeoutFocusedRef.current = false
+              setTimeoutInput(
+                settings.timeout !== undefined ? String(settings.timeout) : '',
+              )
+            }}
+            onChange={handleTimeoutChange}
+          />
+        </div>
 
         <div className="grid gap-2">
           <Label htmlFor="triple-space">Triple-Space to Translate</Label>

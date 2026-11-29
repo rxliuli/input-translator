@@ -2,6 +2,8 @@
 export class InputLoader {
   constructor() {
     this.loaderElement = null
+    this.noticeElement = null
+    this.noticeTimer = null
     this.styleElement = null
     this.isVisible = false
     this.initStyles()
@@ -52,6 +54,37 @@ export class InputLoader {
           transform: scale(1.2);
         }
       }
+
+      .input-loader-notice {
+        position: absolute;
+        box-sizing: border-box;
+        display: block;
+        width: max-content;
+        max-width: min(360px, calc(100vw - 16px));
+        padding: 4px 12px;
+        border-radius: 14px;
+        background-color: #dc2626;
+        color: #ffffff;
+        border: 1px solid rgba(255, 255, 255, 0.2);
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        font-size: 12px;
+        font-weight: 500;
+        line-height: 1.4;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        word-break: break-word;
+        z-index: 10001;
+        pointer-events: none;
+        user-select: none;
+      }
+
+      .input-loader-notice--fixed {
+        position: fixed;
+        top: 16px;
+        left: 50%;
+        transform: translateX(-50%);
+      }
     `
     document.head.appendChild(this.styleElement)
   }
@@ -65,8 +98,11 @@ export class InputLoader {
       return true
     }
 
-    // 检查是否是 contenteditable
-    if (element.contentEditable === 'true') {
+    // 检查是否是 contenteditable 或 ARIA textbox
+    if (
+      element.contentEditable === 'true' ||
+      element.getAttribute?.('role') === 'textbox'
+    ) {
       return true
     }
 
@@ -84,12 +120,13 @@ export class InputLoader {
 
   // 获取光标位置（支持 contenteditable）
   getCaretCoordinates(element) {
-    const isContentEditable = element.contentEditable === 'true'
+    const isInput =
+      element.tagName === 'INPUT' || element.tagName === 'TEXTAREA'
 
-    if (isContentEditable) {
-      return this.getContentEditableCaretCoordinates(element)
-    } else {
+    if (isInput) {
       return this.getInputCaretCoordinates(element)
+    } else {
+      return this.getContentEditableCaretCoordinates(element)
     }
   }
 
@@ -329,9 +366,11 @@ export class InputLoader {
     return coordinates
   }
 
-  show(element, options = {}) {
-    // 移除已存在的 loader
+  show(element: HTMLElement, options: Record<string, any> = {}) {
+    // 移除已存在的 loader 和 notice
     this.hide()
+    this.hideNotice()
+    this.initStyles()
 
     // 检查是否是可编辑元素
     if (!this.isEditableElement(element)) {
@@ -357,7 +396,8 @@ export class InputLoader {
     this.updatePosition(element, options)
 
     // 根据元素类型添加不同的事件监听
-    const isContentEditable = element.contentEditable === 'true'
+    const isContentEditable =
+      element.tagName !== 'INPUT' && element.tagName !== 'TEXTAREA'
 
     this.inputListener = () => this.updatePosition(element, options)
 
@@ -392,28 +432,27 @@ export class InputLoader {
     this.isVisible = true
   }
 
-  updatePosition(element, options = {}) {
-    if (!this.loaderElement) return
-
+  getAnchorCoordinates(element, anchorHeight, options = {}) {
     const rect = element.getBoundingClientRect()
+    const isInput =
+      element.tagName === 'INPUT' || element.tagName === 'TEXTAREA'
+    let caretPos = { left: 0, top: 0, lineHeight: 20 }
 
-    // 使用安全的方法获取光标位置
-    const isContentEditable = element.contentEditable === 'true'
-    let caretPos
-
-    if (isContentEditable && options.useSafeMode !== false) {
-      // 默认使用安全模式
-      caretPos = this.getContentEditableCaretCoordinatesSafe(element)
-    } else {
-      caretPos = this.getCaretCoordinates(element)
+    try {
+      if (!isInput && options.useSafeMode !== false) {
+        // 默认使用安全模式
+        caretPos = this.getContentEditableCaretCoordinatesSafe(element)
+      } else {
+        caretPos = this.getCaretCoordinates(element)
+      }
+    } catch {
+      // Fall back to element's top-left corner if caret computation fails
     }
 
-    // 获取样式
     const styles = window.getComputedStyle(element)
     const paddingLeft = parseFloat(styles.paddingLeft) || 0
     const paddingTop = parseFloat(styles.paddingTop) || 0
 
-    // 计算滚动偏移
     let scrollLeft = 0
     let scrollTop = 0
 
@@ -422,13 +461,8 @@ export class InputLoader {
       scrollTop = element.scrollTop || 0
     }
 
-    // 计算 loader 的高度（用于垂直居中）
-    const loaderHeight = 6
+    const verticalCenterOffset = (caretPos.lineHeight - anchorHeight) / 2
 
-    // 计算垂直居中的偏移量
-    const verticalCenterOffset = (caretPos.lineHeight - loaderHeight) / 2
-
-    // 计算最终位置
     const left =
       rect.left +
       window.scrollX +
@@ -445,9 +479,84 @@ export class InputLoader {
       verticalCenterOffset +
       (options.offsetY || 0)
 
+    return { left, top }
+  }
+
+  updatePosition(element, options = {}) {
+    if (!this.loaderElement) return
+
+    const { left, top } = this.getAnchorCoordinates(element, 6, options)
+
     // 设置位置
     this.loaderElement.style.left = `${left}px`
     this.loaderElement.style.top = `${top}px`
+  }
+
+  showNotice(
+    element: HTMLElement | null,
+    message: string,
+    durationMs: number = 2000,
+  ) {
+    this.hideNotice()
+    this.initStyles()
+
+    this.noticeElement = document.createElement('div')
+    this.noticeElement.className = 'input-loader-notice'
+    this.noticeElement.setAttribute('role', 'status')
+    this.noticeElement.setAttribute('aria-live', 'polite')
+    this.noticeElement.textContent = message
+
+    if (element && element.isConnected) {
+      document.body.appendChild(this.noticeElement)
+
+      const noticeRect = this.noticeElement.getBoundingClientRect()
+      const noticeHeight = noticeRect.height || 24
+      let { left, top } = this.getAnchorCoordinates(element, noticeHeight)
+
+      const viewportWidth =
+        document.documentElement.clientWidth || window.innerWidth
+      const minLeft = window.scrollX + 8
+      const maxLeft =
+        window.scrollX + viewportWidth - (noticeRect.width || 0) - 8
+      if (maxLeft >= minLeft) {
+        left = Math.min(Math.max(left, minLeft), maxLeft)
+      } else {
+        left = minLeft
+      }
+
+      const viewportHeight =
+        document.documentElement.clientHeight || window.innerHeight
+      const minTop = window.scrollY + 4
+      const maxTop = window.scrollY + viewportHeight - noticeHeight - 8
+      if (viewportHeight > 0 && maxTop >= minTop) {
+        top = Math.min(Math.max(top, minTop), maxTop)
+      } else {
+        top = Math.max(minTop, top)
+      }
+
+      this.noticeElement.style.left = `${left}px`
+      this.noticeElement.style.top = `${top}px`
+    } else {
+      this.noticeElement.classList.add('input-loader-notice--fixed')
+      document.body.appendChild(this.noticeElement)
+    }
+
+    if (durationMs > 0) {
+      this.noticeTimer = window.setTimeout(() => {
+        this.hideNotice()
+      }, durationMs)
+    }
+  }
+
+  hideNotice() {
+    if (this.noticeTimer !== null) {
+      clearTimeout(this.noticeTimer)
+      this.noticeTimer = null
+    }
+    if (this.noticeElement) {
+      this.noticeElement.remove()
+      this.noticeElement = null
+    }
   }
 
   hide() {
@@ -491,6 +600,7 @@ export class InputLoader {
 
   destroy() {
     this.hide()
+    this.hideNotice()
     if (this.styleElement) {
       this.styleElement.remove()
       this.styleElement = null
@@ -501,5 +611,9 @@ export class InputLoader {
   // 获取当前是否显示 loading 的状态
   get visible() {
     return this.isVisible
+  }
+
+  get noticeVisible() {
+    return this.noticeElement !== null
   }
 }

@@ -54,7 +54,7 @@ export function humanizeImpError(error: unknown): string {
  */
 export const imp: Translator = {
   name: 'imp',
-  async translate(text, { to }) {
+  async translate(text, { to, signal }) {
     const settings = await getMergedSettings()
     const apiKey = settings.imp?.apiKey
     if (!apiKey) {
@@ -67,6 +67,7 @@ export const imp: Translator = {
         Authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify({ to, texts: [text] }),
+      signal,
     })
     if (!res.ok) {
       const bodyText = await res.text().catch(() => '')

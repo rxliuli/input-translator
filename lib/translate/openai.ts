@@ -37,7 +37,10 @@ const newModels = [
 
 export const openai: Translator = {
   name: 'openai',
-  translate: async (text: string, options: { to: string }) => {
+  translate: async (
+    text: string,
+    options: { to: string; signal?: AbortSignal },
+  ) => {
     const settings = await getMergedSettings()
     if (!settings.apiKey) {
       throw new Error('OpenAI API key is not set')
@@ -57,13 +60,17 @@ export const openai: Translator = {
       settings.baseUrl === 'https://api.openai.com/v1' &&
       newModels.includes(settings.model)
     ) {
-      return sendOfResponse(prompt, settings)
+      return sendOfResponse(prompt, settings, options.signal)
     }
-    return sendOfCompletion(prompt, settings)
+    return sendOfCompletion(prompt, settings, options.signal)
   },
 }
 
-async function sendOfResponse(text: string, options: Settings) {
+async function sendOfResponse(
+  text: string,
+  options: Settings,
+  signal?: AbortSignal,
+) {
   const r = await fetch(`${options.baseUrl}/responses`, {
     method: 'POST',
     headers: {
@@ -74,6 +81,7 @@ async function sendOfResponse(text: string, options: Settings) {
       model: options.model,
       input: text,
     }),
+    signal,
   })
   if (!r.ok) {
     throw new Error(await r.text())
@@ -82,7 +90,11 @@ async function sendOfResponse(text: string, options: Settings) {
   return data.output[0].content[0].text
 }
 
-async function sendOfCompletion(text: string, options: Settings) {
+async function sendOfCompletion(
+  text: string,
+  options: Settings,
+  signal?: AbortSignal,
+) {
   const r = await fetch(`${options.baseUrl}/chat/completions`, {
     method: 'POST',
     headers: {
@@ -98,6 +110,7 @@ async function sendOfCompletion(text: string, options: Settings) {
         },
       ],
     }),
+    signal,
   })
   if (!r.ok) {
     throw new Error(await r.text())

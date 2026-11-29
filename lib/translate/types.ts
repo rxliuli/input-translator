@@ -6,6 +6,7 @@ export interface Translator {
     text: string,
     options: {
       to: string
+      signal?: AbortSignal
     },
   ) => Promise<string>
 }

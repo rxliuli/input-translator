@@ -1,10 +1,11 @@
 import { checkConnection, exchangeCode, humanizeError } from '@rxliuli/imp-credits-sdk'
+import { createBackgroundTranslateHandler } from '@/lib/backgroundTranslate'
 import { messaging } from '@/lib/messaging'
 import { google } from '../lib/translate/google'
 import { getMergedSettings, setSyncSettings } from '@/lib/settings'
 import { openai } from '@/lib/translate/openai'
 import { microsoft } from '@/lib/translate/microsoft'
-import { imp, humanizeImpError } from '@/lib/translate/imp'
+import { imp } from '@/lib/translate/imp'
 import { IMP_API_BASE, IMP_ORIGIN } from '@/lib/imp'
 import { langs, defaultPopularLanguages } from '@/lib/langs'
 
@@ -128,32 +129,25 @@ export default defineBackground(() => {
     }
   })
 
-  messaging.onMessage('translateText', async (ev) => {
-    const settings = await getMergedSettings()
-    const client =
-      settings.engine === 'openai'
+  const translateHandler = createBackgroundTranslateHandler({
+    getMergedSettings,
+    getTranslator: (engine) =>
+      engine === 'openai'
         ? openai
-        : settings.engine === 'imp'
+        : engine === 'imp'
           ? imp
-          : settings.engine === 'google'
+          : engine === 'google'
             ? google
-            : microsoft
-    try {
-      const text = await client.translate(ev.data, { to: settings.to! })
-      await updateRecentLanguages(settings.to!)
-      return { ok: true as const, text }
-    } catch (error) {
-      console.error('translateText', error)
-      return {
-        ok: false as const,
-        error:
-          settings.engine === 'imp'
-            ? humanizeImpError(error)
-            : error instanceof Error
-              ? error.message
-              : 'Failed to translate',
-      }
-    }
+            : microsoft,
+    updateRecentLanguages,
+  })
+
+  messaging.onMessage('translateText', (ev) =>
+    translateHandler.translateText(ev.data),
+  )
+
+  messaging.onMessage('cancelTranslate', (ev) => {
+    translateHandler.cancelTranslate(ev.data)
   })
 
   // Exchanges the one-time code the imp-connect content script read off the

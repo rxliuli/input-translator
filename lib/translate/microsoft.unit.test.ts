@@ -147,4 +147,106 @@ describe('translateMicrosoft', () => {
       'page layout changed',
     )
   })
+
+  it('forwards caller signal to ttranslatev3 and rejects when aborted', async () => {
+    const controller = new AbortController()
+    const fetchMock = vi.fn(async (url: string | URL, init?: RequestInit) => {
+      const u = url.toString()
+      if (u === 'https://www.bing.com/translator') {
+        expect(init?.signal).not.toBe(controller.signal)
+        return { ok: true, text: async () => BING_PAGE }
+      }
+      expect(init?.signal).toBe(controller.signal)
+      return new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          reject(new DOMException('Aborted', 'AbortError'))
+        })
+      })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { microsoft } = await import('./microsoft')
+    const promise = microsoft.translate('hello', {
+      to: 'ja',
+      signal: controller.signal,
+    })
+    // Wait for session fetch to complete so ttranslatev3 is in flight
+    await new Promise((r) => setTimeout(r, 10))
+    controller.abort()
+    await expect(promise).rejects.toThrow('Aborted')
+  })
+
+  it('aborting one caller during shared sessionInflight does not poison concurrent callers', async () => {
+    let pageCalls = 0
+    let resolvePage!: () => void
+    let pageSignal: AbortSignal | null | undefined
+
+    const fetchMock = vi.fn(async (url: string | URL, init?: RequestInit) => {
+      const u = url.toString()
+      if (u === 'https://www.bing.com/translator') {
+        pageCalls++
+        pageSignal = init?.signal
+        await new Promise<void>((resolve, reject) => {
+          resolvePage = resolve
+          init?.signal?.addEventListener('abort', () => {
+            reject(new DOMException('Session aborted', 'AbortError'))
+          })
+        })
+        return { ok: true, text: async () => BING_PAGE }
+      }
+      const body = new URLSearchParams(init?.body as string)
+      return mockTranslateResponse(`[翻译] ${body.get('text')}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { microsoft } = await import('./microsoft')
+    const controllerA = new AbortController()
+    const controllerB = new AbortController()
+
+    const promiseA = microsoft.translate('first', {
+      to: 'ja',
+      signal: controllerA.signal,
+    })
+    const promiseB = microsoft.translate('second', {
+      to: 'ja',
+      signal: controllerB.signal,
+    })
+
+    // Abort caller A while the shared Bing session fetch is still pending
+    controllerA.abort()
+
+    await expect(promiseA).rejects.toThrow()
+    // Shared session fetch must NOT be aborted by caller A
+    expect(pageSignal?.aborted).toBe(false)
+    expect(pageCalls).toBe(1)
+
+    // Complete the shared Bing session fetch; caller B should succeed cleanly
+    resolvePage()
+    await expect(promiseB).resolves.toBe('[翻译] second')
+    expect(pageCalls).toBe(1)
+  })
+
+  it('does not retry after a failed response if the caller signal is already aborted', async () => {
+    let translateCalls = 0
+    let pageCalls = 0
+    const controller = new AbortController()
+    const fetchMock = vi.fn(async (url: string | URL) => {
+      const u = url.toString()
+      if (u === 'https://www.bing.com/translator') {
+        pageCalls++
+        return { ok: true, text: async () => BING_PAGE }
+      }
+      translateCalls++
+      controller.abort()
+      return { ok: false, status: 400 }
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { microsoft } = await import('./microsoft')
+    await expect(
+      microsoft.translate('hello', { to: 'ja', signal: controller.signal }),
+    ).rejects.toThrow()
+    expect(translateCalls).toBe(1)
+    expect(pageCalls).toBe(1)
+  })
 })

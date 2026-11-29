@@ -13,6 +13,7 @@ const GOOGLE_TRANSLATE_URL =
 async function translateGoogleOne(
   text: string,
   targetLang: string,
+  signal?: AbortSignal,
 ): Promise<{ text: string; detectedLang?: string }> {
   const query = new URLSearchParams({
     client: 'gtx',
@@ -30,6 +31,7 @@ async function translateGoogleOne(
       'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
     },
     body: new URLSearchParams({ q: text }).toString(),
+    signal,
   })
 
   if (!resp.ok) throw new Error(`Google translate failed: ${resp.status}`)
@@ -46,9 +48,10 @@ async function translateGoogleOne(
 export async function translateGoogle(
   texts: string[],
   targetLang: string,
+  signal?: AbortSignal,
 ): Promise<TranslationResult> {
   const results = await Promise.all(
-    texts.map((text) => translateGoogleOne(text, targetLang)),
+    texts.map((text) => translateGoogleOne(text, targetLang, signal)),
   )
   return {
     texts: results.map((r) => r.text),
@@ -70,6 +73,7 @@ export const google: Translator = {
     const result = await translateGoogle(
       indexed.map(({ line }) => line),
       options.to,
+      options.signal,
     )
     const out = [...lines]
     indexed.forEach(({ i, line }, j) => {

@@ -74,6 +74,37 @@ describe('imp translator', () => {
       status: 402,
     })
   })
+
+  it('forwards AbortSignal to fetch and rejects when aborted', async () => {
+    stubSettings({ imp: { apiKey: 'test-key' } })
+    const controller = new AbortController()
+    let onFetchCalled!: () => void
+    const fetchCalled = new Promise<void>((resolve) => {
+      onFetchCalled = resolve
+    })
+    const fetchMock = vi.fn((_url: string, init?: RequestInit) => {
+      expect(init?.signal).toBe(controller.signal)
+      onFetchCalled()
+      if (init?.signal?.aborted) {
+        return Promise.reject(new DOMException('Aborted', 'AbortError'))
+      }
+      return new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          reject(new DOMException('Aborted', 'AbortError'))
+        })
+      })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { imp } = await import('./imp')
+    const promise = imp.translate('Hello', {
+      to: 'zh',
+      signal: controller.signal,
+    })
+    await fetchCalled
+    controller.abort()
+    await expect(promise).rejects.toThrow('Aborted')
+  })
 })
 
 describe('humanizeImpError', () => {

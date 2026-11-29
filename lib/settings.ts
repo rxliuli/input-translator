@@ -1,9 +1,25 @@
 import type { OptionalKeysOf } from 'type-fest'
 
+export const DEFAULT_TIMEOUT_SECONDS = 5
+export const MIN_TIMEOUT_SECONDS = 1
+export const MAX_TIMEOUT_SECONDS = 60
+
+export function resolveTimeoutMs(timeout?: number): number {
+  if (timeout === undefined || !Number.isFinite(timeout) || timeout <= 0) {
+    return DEFAULT_TIMEOUT_SECONDS * 1000
+  }
+  const clamped = Math.min(
+    MAX_TIMEOUT_SECONDS,
+    Math.max(MIN_TIMEOUT_SECONDS, timeout),
+  )
+  return Math.round(clamped * 1000)
+}
+
 export interface Settings {
   to?: string
   engine?: 'google' | 'microsoft' | 'openai' | 'imp'
   enableTripleSpace?: boolean
+  timeout?: number
 
   apiKey?: string
   model?: string
@@ -35,6 +51,7 @@ export function getDefaultSettings(): Pick<Settings, OptionalKeysOf<Settings>> {
     to: 'en',
     engine: 'google',
     enableTripleSpace: true,
+    timeout: DEFAULT_TIMEOUT_SECONDS,
     baseUrl: 'https://api.openai.com/v1',
     prompt: Prompt,
     model: 'gpt-4.1-mini',
@@ -47,6 +64,7 @@ export async function getSettings(): Promise<Settings> {
       'to',
       'engine',
       'enableTripleSpace',
+      'timeout',
       'baseUrl',
       'prompt',
       'model',
@@ -62,5 +80,15 @@ export async function getMergedSettings(): Promise<Settings> {
 }
 
 export async function setSyncSettings(settings: Settings) {
-  await browser.storage.sync.set(settings)
+  const shouldRemoveTimeout =
+    'timeout' in settings && settings.timeout === undefined
+  const definedEntries = Object.entries(settings).filter(
+    ([, value]) => value !== undefined,
+  )
+  if (definedEntries.length > 0) {
+    await browser.storage.sync.set(Object.fromEntries(definedEntries))
+  }
+  if (shouldRemoveTimeout) {
+    await browser.storage.sync.remove('timeout')
+  }
 }

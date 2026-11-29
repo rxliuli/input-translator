@@ -7,6 +7,7 @@ export class UniversalSpaceDetector {
   private TIMEOUT: number
   private handler: ((e: KeyboardEvent | InputEvent) => void) | null = null
   private _enabled: boolean = false
+  private pendingTimer: ReturnType<typeof setTimeout> | null = null
 
   constructor(private readonly callback: () => void) {
     this.isMobile = this.detectMobile()
@@ -57,6 +58,10 @@ export class UniversalSpaceDetector {
     }
     this.handler = null
     this.spaceCount = 0
+    if (this.pendingTimer !== null) {
+      clearTimeout(this.pendingTimer)
+      this.pendingTimer = null
+    }
   }
 
   private handleSpace(e: KeyboardEvent | InputEvent, key: string | null) {
@@ -89,6 +94,18 @@ export class UniversalSpaceDetector {
     }
     this.lastSpaceTime = 0
     this.spaceCount = 0
-    this.callback()
+    // Defer invoking the callback to the next macrotask so the 3rd space's
+    // keydown -> beforeinput -> DOM insertion -> input cycle finishes first.
+    // Otherwise attaching a `beforeinput` cancel listener or snapshotting the
+    // input value inside the callback would see the 3rd space itself as an edit.
+    if (this.pendingTimer !== null) {
+      clearTimeout(this.pendingTimer)
+    }
+    this.pendingTimer = setTimeout(() => {
+      this.pendingTimer = null
+      if (this._enabled) {
+        this.callback()
+      }
+    }, 0)
   }
 }

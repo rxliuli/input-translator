@@ -178,6 +178,28 @@ describe('google translator', () => {
     expect(await google.translate('\n \n', { to: 'zh' })).toBe('\n \n')
     expect(fetchMock).not.toHaveBeenCalled()
   })
+
+  it('forwards AbortSignal to fetch and rejects when aborted', async () => {
+    const controller = new AbortController()
+    const fetchMock = vi.fn((_url: string, init?: RequestInit) => {
+      return new Promise((_resolve, reject) => {
+        const signal = init?.signal
+        expect(signal).toBe(controller.signal)
+        signal?.addEventListener('abort', () => {
+          reject(new DOMException('Aborted', 'AbortError'))
+        })
+      })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { google } = await import('./google')
+    const promise = google.translate('Hello', {
+      to: 'zh',
+      signal: controller.signal,
+    })
+    controller.abort()
+    await expect(promise).rejects.toThrow('Aborted')
+  })
 })
 
 describe('romanized input (regression: translate-pa translateHtml mistranslates)', () => {

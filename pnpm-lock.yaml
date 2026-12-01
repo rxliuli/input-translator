@@ -186,8 +186,8 @@ importers:
   .:
     dependencies:
       '@extport/sdk':
-        specifier: ^0.0.11
-        version: 0.0.11(react@19.3.1)
+        specifier: ^0.0.12
+        version: 0.0.12(react@19.3.1)
       '@rxliuli/imp-credits-sdk':
         specifier: ^0.0.2
         version: 0.0.2
@@ -233,7 +233,7 @@ importers:
     devDependencies:
       '@extport/wxt':
         specifier: ^0.0.15
-        version: 0.0.15(@extport/sdk@0.0.11(react@19.3.1))(wxt@0.21.5(rolldown@1.3.4)(typescript@7.0.2)(vite@8.4.0(@types/node@26.6.11)(jiti@2.7.0)))
+        version: 0.0.15(@extport/sdk@0.0.12(react@19.3.1))(wxt@0.21.5(rolldown@1.3.4)(typescript@7.0.2)(vite@8.4.0(@types/node@26.6.11)(jiti@2.7.0)))
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
@@ -440,8 +440,8 @@ packages:
   '@dotenvx/primitives@0.8.0':
     resolution: {integrity: sha512-VYJy0uhFm9zTJ1TxBaW/pA8bjbOM/OttaNMwZ1RHG4JKyRG7DhSdiqD1ipQoAyoD22olUtxbP78W9xY3Wd11bg==}
 
-  '@extport/sdk@0.0.11':
-    resolution: {integrity: sha512-lxr3Go8NMxFEd9vZrj++SDW3QM4E+bzaCieQ+Qz7ybcYwS02SBggdWoR040RJx5gSQeSlMZ84c5xF0BdUHrhMA==}
+  '@extport/sdk@0.0.12':
+    resolution: {integrity: sha512-hNx+1UHzzH6mo570iadPoKzHheNSXecRZ7SZFxjYGTVLYn2hlxbNCpHVIbFqCEpI2vVPnA6tKxAk3l+zglU7Ng==}
     peerDependencies:
       react: '>=18'
     peerDependenciesMeta:
@@ -3384,17 +3384,17 @@ snapshots:
 
   '@dotenvx/primitives@0.8.0': {}
 
-  '@extport/sdk@0.0.11(react@19.3.1)':
+  '@extport/sdk@0.0.12(react@19.3.1)':
     dependencies:
       idb-keyval: 6.3.0
     optionalDependencies:
       react: 19.3.1
 
-  '@extport/wxt@0.0.15(@extport/sdk@0.0.11(react@19.3.1))(wxt@0.21.5(rolldown@1.3.4)(typescript@7.0.2)(vite@8.4.0(@types/node@26.6.11)(jiti@2.7.0)))':
+  '@extport/wxt@0.0.15(@extport/sdk@0.0.12(react@19.3.1))(wxt@0.21.5(rolldown@1.3.4)(typescript@7.0.2)(vite@8.4.0(@types/node@26.6.11)(jiti@2.7.0)))':
     dependencies:
       wxt: 0.21.5(rolldown@1.3.4)(typescript@7.0.2)(vite@8.4.0(@types/node@26.6.11)(jiti@2.7.0))
     optionalDependencies:
-      '@extport/sdk': 0.0.11(react@19.3.1)
+      '@extport/sdk': 0.0.12(react@19.3.1)
 
   '@floating-ui/core@1.8.0':
     dependencies:

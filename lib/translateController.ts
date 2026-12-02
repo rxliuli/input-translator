@@ -6,8 +6,62 @@ import {
   isInputElement,
 } from './selection'
 import { resolveTimeoutMs, type Settings } from './settings'
+import { isSpaceKey } from './UniversalSpaceDetector'
 
 export const FAILSAFE_TIMEOUT_BUFFER_MS = 2500
+
+export interface TriggerTranslateOptions {
+  /**
+   * When triggered via triple-space, consecutive trailing space insertions
+   * within this interval (ms) are tolerated instead of cancelling the
+   * in-flight translation, and will be replaced together with the original
+   * text when translation completes.
+   */
+  trailingSpaceTimeoutMs?: number
+}
+
+/**
+ * Checks whether `after` equals `before` except for at most `maxAdded`
+ * additional space characters (normalizing NBSP / CJK space variants that
+ * contenteditable editors may swap when inserting consecutive spaces).
+ */
+export function isOnlyAllowedSpacesAdded(
+  before: string,
+  after: string,
+  maxAdded: number,
+): boolean {
+  if (maxAdded <= 0) {
+    return after === before
+  }
+  const a = before.replace(/[\u00A0\u3000]/g, ' ')
+  const b = after.replace(/[\u00A0\u3000]/g, ' ')
+  const added = b.length - a.length
+  if (added < 0 || added > maxAdded) {
+    return false
+  }
+  let i = 0
+  let j = 0
+  let skipped = 0
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) {
+      i++
+      j++
+    } else if (b[j] === ' ' && skipped < added) {
+      j++
+      skipped++
+    } else {
+      return false
+    }
+  }
+  while (j < b.length) {
+    if (b[j] !== ' ' || skipped >= added) {
+      return false
+    }
+    j++
+    skipped++
+  }
+  return i === a.length && j === b.length
+}
 
 export interface TranslateControllerDeps {
   loader: Pick<InputLoader, 'show' | 'hide' | 'showNotice' | 'hideNotice'>
@@ -40,7 +94,7 @@ export function createTranslateController(deps: TranslateControllerDeps) {
     activeCancel?.()
   }
 
-  async function triggerTranslate() {
+  async function triggerTranslate(options?: TriggerTranslateOptions) {
     const activeElement = getActiveElement()
     if (activeElement instanceof HTMLIFrameElement) {
       console.debug('Active element is an iframe, skipping translation')
@@ -79,6 +133,10 @@ export function createTranslateController(deps: TranslateControllerDeps) {
     let failsafeFired = false
     let failsafeTimer: ReturnType<typeof setTimeout> | undefined
     let wakeOnCancel: (() => void) | null = null
+    const trailingSpaceWindowMs = options?.trailingSpaceTimeoutMs ?? 0
+    let trailingSpaceActive = !hasSelection && trailingSpaceWindowMs > 0
+    let lastTrailingSpaceTime = Date.now()
+    let allowedTrailingSpaces = 0
 
     const isCurrent = () => activeRequestId === requestId && !cancelled
 
@@ -110,7 +168,20 @@ export function createTranslateController(deps: TranslateControllerDeps) {
       wake?.()
     }
 
-    const onBeforeInput = () => {
+    const onBeforeInput = (e: InputEvent) => {
+      const now = Date.now()
+      if (
+        trailingSpaceActive &&
+        !e.isComposing &&
+        e.inputType === 'insertText' &&
+        isSpaceKey(e.data) &&
+        !selection.hasSelection() &&
+        now - lastTrailingSpaceTime <= trailingSpaceWindowMs
+      ) {
+        lastTrailingSpaceTime = now
+        allowedTrailingSpaces++
+        return
+      }
       cancelSilently()
     }
 
@@ -125,6 +196,14 @@ export function createTranslateController(deps: TranslateControllerDeps) {
       }
       if (e.key === 'Escape' || e.key === 'Enter') {
         cancelSilently()
+        return
+      }
+      if (
+        e.key !== 'Unidentified' &&
+        e.key !== 'Process' &&
+        !isSpaceKey(e.key)
+      ) {
+        trailingSpaceActive = false
       }
     }
 
@@ -230,7 +309,13 @@ export function createTranslateController(deps: TranslateControllerDeps) {
         deps.loader.hide()
         return
       }
-      if (selection.getInputValue() !== snapshotFullValue) {
+      if (
+        !isOnlyAllowedSpacesAdded(
+          snapshotFullValue,
+          selection.getInputValue(),
+          allowedTrailingSpaces,
+        )
+      ) {
         cleanup()
         deps.loader.hide()
         return

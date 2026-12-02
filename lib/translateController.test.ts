@@ -3,7 +3,10 @@ import { commands, userEvent } from 'vitest/browser'
 import { InputLoader } from './loading'
 import type { TranslateResult } from './messaging'
 import type { Settings } from './settings'
-import { createTranslateController } from './translateController'
+import {
+  createTranslateController,
+  isOnlyAllowedSpacesAdded,
+} from './translateController'
 import { UniversalSpaceDetector } from './UniversalSpaceDetector'
 
 interface Deferred<T> {
@@ -322,7 +325,9 @@ describe('createTranslateController', () => {
 
     let triggerPromise: Promise<void> | null = null
     const detector = new UniversalSpaceDetector(() => {
-      triggerPromise = controller.triggerTranslate()
+      triggerPromise = controller.triggerTranslate({
+        trailingSpaceTimeoutMs: detector.timeout,
+      })
     })
     detector.enable()
 
@@ -348,7 +353,96 @@ describe('createTranslateController', () => {
     }
   })
 
-  it('Triple-Space trigger on mobile does NOT self-cancel and writes back cleanly', async () => {
+  it('Triple-Space trigger on desktop ignores 4th+ consecutive spaces and replaces all of them on write-back', async () => {
+    const deferred = createDeferred<TranslateResult>()
+    const { controller, translateText, cancelTranslate } = makeController({
+      translateText: () => deferred.promise,
+    })
+
+    let triggerPromise: Promise<void> | null = null
+    const detector = new UniversalSpaceDetector(() => {
+      triggerPromise = controller.triggerTranslate({
+        trailingSpaceTimeoutMs: detector.timeout,
+      })
+    })
+    detector.enable()
+
+    try {
+      await userEvent.type(input, ' ')
+      await userEvent.type(input, ' ')
+      await userEvent.type(input, ' ')
+      await flush()
+      expect(loader.visible).toBe(true)
+
+      // Extra accidental consecutive spaces (4th, 5th, 6th) should enter the
+      // input without cancelling or re-triggering translation
+      await userEvent.type(input, ' ')
+      await userEvent.type(input, ' ')
+      await userEvent.type(input, ' ')
+      await flush()
+
+      expect(translateText).toHaveBeenCalledTimes(1)
+      expect(cancelTranslate).not.toHaveBeenCalled()
+      expect(loader.visible).toBe(true)
+      expect(input.value).toBe('hello world      ')
+
+      deferred.resolve({ ok: true, text: '你好世界' })
+      await triggerPromise
+
+      expect(input.value).toBe('你好世界')
+      expect(cancelTranslate).not.toHaveBeenCalled()
+      expect(alertSpy).not.toHaveBeenCalled()
+    } finally {
+      detector.disable()
+    }
+  })
+
+  it('Triple-Space trigger on contenteditable ignores 4th+ consecutive spaces and replaces cleanly', async () => {
+    const editable = document.createElement('div')
+    editable.contentEditable = 'true'
+    document.body.append(editable)
+    await userEvent.fill(editable, 'hello chat')
+
+    const deferred = createDeferred<TranslateResult>()
+    const { controller, translateText, cancelTranslate } = makeController({
+      translateText: () => deferred.promise,
+    })
+
+    let triggerPromise: Promise<void> | null = null
+    const detector = new UniversalSpaceDetector(() => {
+      triggerPromise = controller.triggerTranslate({
+        trailingSpaceTimeoutMs: detector.timeout,
+      })
+    })
+    detector.enable()
+
+    try {
+      await userEvent.type(editable, ' ')
+      await userEvent.type(editable, ' ')
+      await userEvent.type(editable, ' ')
+      await flush()
+      expect(loader.visible).toBe(true)
+
+      await userEvent.type(editable, ' ')
+      await userEvent.type(editable, ' ')
+      await flush()
+
+      expect(translateText).toHaveBeenCalledTimes(1)
+      expect(cancelTranslate).not.toHaveBeenCalled()
+      expect(loader.visible).toBe(true)
+
+      deferred.resolve({ ok: true, text: '你好聊天' })
+      await triggerPromise
+
+      expect(editable.innerText).toBe('你好聊天')
+      expect(cancelTranslate).not.toHaveBeenCalled()
+    } finally {
+      detector.disable()
+      editable.remove()
+    }
+  })
+
+  it('Triple-Space trigger on mobile does NOT self-cancel and ignores 4th+ consecutive spaces', async () => {
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(
       'Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1',
     )
@@ -359,7 +453,9 @@ describe('createTranslateController', () => {
 
     let triggerPromise: Promise<void> | null = null
     const detector = new UniversalSpaceDetector(() => {
-      triggerPromise = controller.triggerTranslate()
+      triggerPromise = controller.triggerTranslate({
+        trailingSpaceTimeoutMs: detector.timeout,
+      })
     })
     detector.enable()
 
@@ -374,6 +470,16 @@ describe('createTranslateController', () => {
       expect(cancelTranslate).not.toHaveBeenCalled()
       expect(loader.visible).toBe(true)
 
+      // 4th and 5th consecutive spaces on mobile should also be ignored
+      await userEvent.type(input, ' ')
+      await userEvent.type(input, ' ')
+      await flush()
+
+      expect(translateText).toHaveBeenCalledTimes(1)
+      expect(cancelTranslate).not.toHaveBeenCalled()
+      expect(loader.visible).toBe(true)
+      expect(input.value).toBe('hello world     ')
+
       deferred.resolve({ ok: true, text: '你好世界' })
       await triggerPromise
 
@@ -383,6 +489,117 @@ describe('createTranslateController', () => {
     } finally {
       detector.disable()
     }
+  })
+
+  it('Triple-Space trigger still cancels on non-space typing, Escape, ArrowLeft+Space, or space after timeout', async () => {
+    // Case 1: 4th space ignored, then typing a non-space character cancels
+    const deferred1 = createDeferred<TranslateResult>()
+    const { controller: c1, cancelTranslate: cancel1 } = makeController({
+      translateText: () => deferred1.promise,
+    })
+    let run1: Promise<void> | null = null
+    const detector1 = new UniversalSpaceDetector(() => {
+      run1 = c1.triggerTranslate({ trailingSpaceTimeoutMs: detector1.timeout })
+    })
+    detector1.enable()
+    try {
+      await userEvent.type(input, ' ')
+      await userEvent.type(input, ' ')
+      await userEvent.type(input, ' ')
+      await flush()
+      await userEvent.type(input, ' ')
+      expect(cancel1).not.toHaveBeenCalled()
+      await userEvent.type(input, 'a')
+      await run1
+      expect(cancel1).toHaveBeenCalledWith('req-1')
+      expect(loader.visible).toBe(false)
+      expect(input.value).toBe('hello world    a')
+    } finally {
+      detector1.disable()
+    }
+
+    // Case 2: space after trailingSpaceTimeoutMs elapses cancels
+    input.value = 'hello world'
+    input.focus()
+    input.setSelectionRange(input.value.length, input.value.length)
+    const deferred2 = createDeferred<TranslateResult>()
+    const { controller: c2, cancelTranslate: cancel2 } = makeController({
+      translateText: () => deferred2.promise,
+    })
+    const run2 = c2.triggerTranslate({ trailingSpaceTimeoutMs: 60 })
+    await flush()
+    await new Promise((r) => setTimeout(r, 90))
+    await userEvent.type(input, ' ')
+    await run2
+    expect(cancel2).toHaveBeenCalledWith('req-1')
+    expect(loader.visible).toBe(false)
+
+    // Case 3: ArrowLeft breaks consecutive trailing space sequence so next space cancels
+    input.value = 'hello world'
+    input.focus()
+    input.setSelectionRange(input.value.length, input.value.length)
+    const deferred3 = createDeferred<TranslateResult>()
+    const { controller: c3, cancelTranslate: cancel3 } = makeController({
+      translateText: () => deferred3.promise,
+    })
+    const run3 = c3.triggerTranslate({ trailingSpaceTimeoutMs: 500 })
+    await flush()
+    await commands.keypress('ArrowLeft')
+    await userEvent.type(input, ' ')
+    await run3
+    expect(cancel3).toHaveBeenCalledWith('req-1')
+    expect(loader.visible).toBe(false)
+
+    // Case 4: non-triple-space trigger (e.g. Alt+T) still cancels immediately on space
+    input.value = 'hello world'
+    input.focus()
+    input.setSelectionRange(input.value.length, input.value.length)
+    const deferred4 = createDeferred<TranslateResult>()
+    const { controller: c4, cancelTranslate: cancel4 } = makeController({
+      translateText: () => deferred4.promise,
+    })
+    const run4 = c4.triggerTranslate()
+    await flush()
+    await userEvent.type(input, ' ')
+    await run4
+    expect(cancel4).toHaveBeenCalledWith('req-1')
+    expect(loader.visible).toBe(false)
+  })
+
+  it('stale write-back guard still blocks programmatic edits even after an ignored 4th space', async () => {
+    const deferred = createDeferred<TranslateResult>()
+    const { controller, cancelTranslate } = makeController({
+      translateText: () => deferred.promise,
+    })
+    const run = controller.triggerTranslate({ trailingSpaceTimeoutMs: 500 })
+    await flush()
+
+    // 4th space allowed
+    await userEvent.type(input, ' ')
+    expect(cancelTranslate).not.toHaveBeenCalled()
+
+    // Programmatic overwrite (e.g. SPA channel switch)
+    input.value = 'another draft'
+    deferred.resolve({ ok: true, text: '你好世界' })
+    await run
+
+    expect(input.value).toBe('another draft')
+  })
+
+  it('isOnlyAllowedSpacesAdded validates inserted space bounds and NBSP/CJK normalization', () => {
+    expect(isOnlyAllowedSpacesAdded('hello   ', 'hello   ', 0)).toBe(true)
+    expect(isOnlyAllowedSpacesAdded('hello   ', 'hello    ', 0)).toBe(false)
+    expect(isOnlyAllowedSpacesAdded('hello   ', 'hello    ', 1)).toBe(true)
+    expect(isOnlyAllowedSpacesAdded('hello   ', 'hello     ', 1)).toBe(false)
+    expect(isOnlyAllowedSpacesAdded('hello   ', 'hello  ', 1)).toBe(false)
+    expect(
+      isOnlyAllowedSpacesAdded('hello  \u00A0', 'hello   \u00A0', 1),
+    ).toBe(true)
+    expect(isOnlyAllowedSpacesAdded('hello   world', 'hello    world', 1)).toBe(
+      true,
+    )
+    expect(isOnlyAllowedSpacesAdded('hello   ', 'hello   !', 1)).toBe(false)
+    expect(isOnlyAllowedSpacesAdded('hello   ', 'world    ', 1)).toBe(false)
   })
 
   it('recovers via content-side failsafe timer when background never responds', async () => {

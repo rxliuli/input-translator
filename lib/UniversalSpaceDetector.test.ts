@@ -16,7 +16,7 @@ afterEach(() => {
 })
 
 describe('UniversalSpaceDetector desktop', () => {
-  it('should detect 3 spaces', async () => {
+  it('should detect 3 spaces and ignore 4th, 5th, 6th consecutive spaces', async () => {
     const callback = vi.fn()
     const detector = new UniversalSpaceDetector(callback)
     detector.enable()
@@ -28,6 +28,46 @@ describe('UniversalSpaceDetector desktop', () => {
     expect(callback).toHaveBeenCalledTimes(1)
     await userEvent.type(input, ' ')
     expect(callback).toHaveBeenCalledTimes(1)
+    await userEvent.type(input, ' ')
+    expect(callback).toHaveBeenCalledTimes(1)
+    await userEvent.type(input, ' ')
+    expect(callback).toHaveBeenCalledTimes(1)
+    detector.disable()
+  })
+  it('should trigger again after pausing longer than timeout or switching inputs', async () => {
+    const callback = vi.fn()
+    const detector = new UniversalSpaceDetector(callback)
+    detector.enable()
+
+    // First batch of 4 spaces -> triggers once
+    await userEvent.type(input, ' ')
+    await userEvent.type(input, ' ')
+    await userEvent.type(input, ' ')
+    await userEvent.type(input, ' ')
+    expect(callback).toHaveBeenCalledTimes(1)
+
+    // Switch immediately to another input -> resets sequence and triggers on 3 spaces
+    const otherInput = document.createElement('input')
+    otherInput.type = 'text'
+    document.body.append(otherInput)
+    try {
+      await userEvent.fill(otherInput, 'second')
+      await userEvent.type(otherInput, ' ')
+      await userEvent.type(otherInput, ' ')
+      await userEvent.type(otherInput, ' ')
+      expect(callback).toHaveBeenCalledTimes(2)
+    } finally {
+      otherInput.remove()
+    }
+
+    // Pause longer than detector.timeout -> resets and triggers again
+    await new Promise((r) => setTimeout(r, detector.timeout + 50))
+    await userEvent.click(input)
+    await userEvent.type(input, ' ')
+    await userEvent.type(input, ' ')
+    await userEvent.type(input, ' ')
+    expect(callback).toHaveBeenCalledTimes(3)
+
     detector.disable()
   })
   it('should not detect if 3 spaces with other characters in between', async () => {
@@ -121,7 +161,7 @@ describe('UniversalSpaceDetector mobile', () => {
       'Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1',
     )
   })
-  it('should detect 3 spaces', async () => {
+  it('should detect 3 spaces and ignore 4th, 5th, 6th consecutive spaces', async () => {
     const callback = vi.fn()
     const detector = new UniversalSpaceDetector(callback)
     detector.enable()
@@ -133,6 +173,46 @@ describe('UniversalSpaceDetector mobile', () => {
     expect(callback).toHaveBeenCalledTimes(1)
     await userEvent.type(input, ' ')
     expect(callback).toHaveBeenCalledTimes(1)
+    await userEvent.type(input, ' ')
+    expect(callback).toHaveBeenCalledTimes(1)
+    await userEvent.type(input, ' ')
+    expect(callback).toHaveBeenCalledTimes(1)
+    detector.disable()
+  })
+  it('should trigger again after pausing longer than timeout or switching inputs', async () => {
+    const callback = vi.fn()
+    const detector = new UniversalSpaceDetector(callback)
+    detector.enable()
+
+    // First batch of 4 spaces -> triggers once
+    await userEvent.type(input, ' ')
+    await userEvent.type(input, ' ')
+    await userEvent.type(input, ' ')
+    await userEvent.type(input, ' ')
+    expect(callback).toHaveBeenCalledTimes(1)
+
+    // Switch immediately to another input -> resets sequence and triggers on 3 spaces
+    const otherInput = document.createElement('input')
+    otherInput.type = 'text'
+    document.body.append(otherInput)
+    try {
+      await userEvent.fill(otherInput, 'second')
+      await userEvent.type(otherInput, ' ')
+      await userEvent.type(otherInput, ' ')
+      await userEvent.type(otherInput, ' ')
+      expect(callback).toHaveBeenCalledTimes(2)
+    } finally {
+      otherInput.remove()
+    }
+
+    // Pause longer than detector.timeout -> resets and triggers again
+    await new Promise((r) => setTimeout(r, detector.timeout + 50))
+    await userEvent.click(input)
+    await userEvent.type(input, ' ')
+    await userEvent.type(input, ' ')
+    await userEvent.type(input, ' ')
+    expect(callback).toHaveBeenCalledTimes(3)
+
     detector.disable()
   })
   it('should detect 3 cjk spaces', async () => {

@@ -22,10 +22,12 @@ export default defineContentScript({
 
     messaging.onMessage('getSelect', getSelect)
     messaging.onMessage('writeClipboard', (ev) => writeClipboard(ev.data))
-    messaging.onMessage('triggerTranslate', controller.triggerTranslate)
+    messaging.onMessage('triggerTranslate', () => controller.triggerTranslate())
 
     const spaceDetector = new UniversalSpaceDetector(() => {
-      void controller.triggerTranslate()
+      void controller.triggerTranslate({
+        trailingSpaceTimeoutMs: spaceDetector.timeout,
+      })
     })
 
     const settings = await getMergedSettings()

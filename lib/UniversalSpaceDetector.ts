@@ -1,9 +1,20 @@
 import { getActiveElement, isInputElement } from './selection'
 
+export const SPACE_VARIANTS = [
+  '\u0020', // Space
+  '\u3000', // Ideographic Space - CJK
+  '\u00A0', // Non-breaking Space - French
+] as const
+
+export function isSpaceKey(key: string | null | undefined): boolean {
+  return !!key && (SPACE_VARIANTS as readonly string[]).includes(key)
+}
+
 export class UniversalSpaceDetector {
   private isMobile: boolean
   private spaceCount: number
   private lastSpaceTime: number
+  private lastTarget: HTMLElement | null = null
   private TIMEOUT: number
   private handler: ((e: KeyboardEvent | InputEvent) => void) | null = null
   private _enabled: boolean = false
@@ -18,6 +29,16 @@ export class UniversalSpaceDetector {
 
   get enabled() {
     return this._enabled
+  }
+
+  get timeout() {
+    return this.TIMEOUT
+  }
+
+  private reset() {
+    this.spaceCount = 0
+    this.lastSpaceTime = 0
+    this.lastTarget = null
   }
 
   private detectMobile() {
@@ -57,7 +78,7 @@ export class UniversalSpaceDetector {
       document.removeEventListener('keydown', this.handler, true)
     }
     this.handler = null
-    this.spaceCount = 0
+    this.reset()
     if (this.pendingTimer !== null) {
       clearTimeout(this.pendingTimer)
       this.pendingTimer = null
@@ -65,22 +86,26 @@ export class UniversalSpaceDetector {
   }
 
   private handleSpace(e: KeyboardEvent | InputEvent, key: string | null) {
+    const activeTarget =
+      e.target !== null && e.target instanceof HTMLElement
+        ? getActiveElement(e.target)
+        : null
     if (
       e.target !== null &&
       e.target instanceof HTMLElement &&
-      !isInputElement(getActiveElement(e.target))
+      !isInputElement(activeTarget)
     ) {
-      this.spaceCount = 0
+      this.reset()
       return
     }
-    const spaceVariants = [
-      '\u0020', // Space
-      '\u3000', // Ideographic Space - CJK
-      '\u00A0', // Non-breaking Space - French
-    ]
-    if (!key || !spaceVariants.includes(key)) {
-      this.spaceCount = 0
+    if (!isSpaceKey(key)) {
+      this.reset()
       return
+    }
+    if (activeTarget !== null && this.lastTarget !== activeTarget) {
+      this.spaceCount = 0
+      this.lastSpaceTime = 0
+      this.lastTarget = activeTarget
     }
     const now = Date.now()
     if (now - this.lastSpaceTime > this.TIMEOUT) {
@@ -89,11 +114,12 @@ export class UniversalSpaceDetector {
       this.spaceCount++
     }
     this.lastSpaceTime = now
-    if (this.spaceCount < 3) {
+    // Trigger once on the 3rd consecutive space; keep counting and refreshing
+    // lastSpaceTime on 4th+ consecutive spaces within TIMEOUT so accidental
+    // extra spaces (or key-repeat) are ignored instead of starting a new batch.
+    if (this.spaceCount !== 3) {
       return
     }
-    this.lastSpaceTime = 0
-    this.spaceCount = 0
     // Defer invoking the callback to the next macrotask so the 3rd space's
     // keydown -> beforeinput -> DOM insertion -> input cycle finishes first.
     // Otherwise attaching a `beforeinput` cancel listener or snapshotting the

@@ -59,6 +59,7 @@ describe('createTranslateController', () => {
     cancelTranslate?: (requestId: string) => Promise<void>
     isTopWindow?: () => boolean
     failsafeBufferMs?: number
+    onTranslationSuccess?: () => void | Promise<void>
   }) {
     const cancelTranslate = vi.fn(
       overrides?.cancelTranslate ?? (async () => {}),
@@ -66,6 +67,9 @@ describe('createTranslateController', () => {
     const translateText = vi.fn(
       overrides?.translateText ??
         (async () => ({ ok: true as const, text: '你好世界' })),
+    )
+    const onTranslationSuccess = vi.fn(
+      overrides?.onTranslationSuccess ?? (() => {}),
     )
     let id = 0
     const controller = createTranslateController({
@@ -81,8 +85,9 @@ describe('createTranslateController', () => {
       isTopWindow: overrides?.isTopWindow,
       failsafeBufferMs: overrides?.failsafeBufferMs,
       generateRequestId: () => `req-${++id}`,
+      onTranslationSuccess,
     })
-    return { controller, translateText, cancelTranslate }
+    return { controller, translateText, cancelTranslate, onTranslationSuccess }
   }
 
   it('replaces input value on successful translation', async () => {
@@ -794,5 +799,32 @@ describe('createTranslateController', () => {
     second.resolve({ ok: true, text: 'FRESH SECOND' })
     await run2
     expect(input.value).toBe('FRESH SECOND')
+  })
+
+  it('invokes onTranslationSuccess only when translated text is written back', async () => {
+    const { controller, onTranslationSuccess } = makeController()
+    await controller.triggerTranslate()
+    expect(input.value).toBe('你好世界')
+    expect(onTranslationSuccess).toHaveBeenCalledTimes(1)
+
+    // Failed translation must not increment success count
+    const failed = makeController({
+      translateText: async () => ({
+        ok: false,
+        error: 'Network error',
+        reason: 'error',
+      }),
+    })
+    await failed.controller.triggerTranslate()
+    expect(failed.onTranslationSuccess).not.toHaveBeenCalled()
+
+    // Failed write-back must not increment success count
+    input.value = 'hello world'
+    input.focus()
+    input.setSelectionRange(input.value.length, input.value.length)
+    vi.spyOn(input, 'select').mockImplementation(() => {})
+    const writeFailed = makeController()
+    await writeFailed.controller.triggerTranslate()
+    expect(writeFailed.onTranslationSuccess).not.toHaveBeenCalled()
   })
 })

@@ -23,6 +23,7 @@ import { FaDiscord } from 'react-icons/fa'
 import { ExternalLink } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
+import { ReviewPrompt } from '../components/ReviewPrompt'
 
 const defaultSettings = getDefaultSettings()
 
@@ -129,6 +130,7 @@ export function IndexPage() {
           </Button>
         </a>
       </header>
+      <ReviewPrompt />
       <form
         className="grid gap-6 [&_[data-slot=native-select-wrapper]]:w-full"
         onSubmit={(e) => e.preventDefault()}

@@ -1,5 +1,6 @@
 import { InputLoader } from '@/lib/loading'
 import { messaging } from '@/lib/messaging'
+import { recordTranslationSuccess } from '@/lib/review'
 import { getSelect, writeClipboard } from '@/lib/selection'
 import { getMergedSettings } from '@/lib/settings'
 import { createTranslateController } from '@/lib/translateController'
@@ -18,6 +19,7 @@ export default defineContentScript({
       cancelTranslate: async (requestId) => {
         await messaging.sendMessage('cancelTranslate', requestId)
       },
+      onTranslationSuccess: () => recordTranslationSuccess(),
     })
 
     messaging.onMessage('getSelect', getSelect)

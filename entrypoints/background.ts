@@ -8,6 +8,7 @@ import { microsoft } from '@/lib/translate/microsoft'
 import { imp } from '@/lib/translate/imp'
 import { IMP_API_BASE, IMP_ORIGIN } from '@/lib/imp'
 import { langs, defaultPopularLanguages } from '@/lib/langs'
+import { ensureReviewInstallTime } from '@/lib/review'
 
 const MENU_PREFIX = 'translate-lang-'
 const MENU_MORE_PREFIX = 'translate-more-'
@@ -112,6 +113,7 @@ async function migrateSettings() {
 
 export default defineBackground(() => {
   browser.runtime.onInstalled.addListener(() => {
+    void ensureReviewInstallTime()
     migrateSettings()
     buildContextMenu()
   })

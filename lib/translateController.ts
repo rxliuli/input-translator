@@ -74,6 +74,7 @@ export interface TranslateControllerDeps {
   isTopWindow?: () => boolean
   failsafeBufferMs?: number
   generateRequestId?: () => string
+  onTranslationSuccess?: () => void | Promise<void>
 }
 
 export function createTranslateController(deps: TranslateControllerDeps) {
@@ -342,6 +343,8 @@ export function createTranslateController(deps: TranslateControllerDeps) {
         : await selection.replaceInputValue(translatedText)
       if (!result) {
         deps.loader.showNotice(activeElement, 'Failed to write')
+      } else {
+        void deps.onTranslationSuccess?.()
       }
     } catch (error) {
       if (!isCurrent()) {

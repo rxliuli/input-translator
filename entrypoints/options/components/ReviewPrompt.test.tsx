@@ -101,7 +101,7 @@ describe('ReviewPrompt', () => {
     expect(syncStore['extport-review-state']).toEqual({ status: 'reviewed' })
   })
 
-  it('snoozes on Later click and persists snoozeCount', async () => {
+  it('snoozes on first close click and persists snoozeCount', async () => {
     localStore['extport-review-usage'] = {
       installedAt: Date.now() - SEVEN_DAYS_MS - 1000,
       actions: 15,
@@ -114,9 +114,14 @@ describe('ReviewPrompt', () => {
     const laterBtn = Array.from(container.querySelectorAll('button')).find(
       (b) => b.textContent?.trim() === 'Later',
     )
-    expect(laterBtn).toBeDefined()
+    expect(laterBtn).toBeUndefined()
 
-    await userEvent.click(laterBtn!)
+    const closeBtn = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Close review prompt"]',
+    )
+    expect(closeBtn).not.toBeNull()
+
+    await userEvent.click(closeBtn!)
     await flush()
 
     expect(
@@ -128,27 +133,35 @@ describe('ReviewPrompt', () => {
     })
   })
 
-  it('permanently dismisses when clicking the close button', async () => {
+  it('permanently dismisses on second close click after snooze expires', async () => {
     localStore['extport-review-usage'] = {
       installedAt: Date.now() - SEVEN_DAYS_MS - 1000,
       actions: 15,
       activeDays: [],
     }
+    syncStore['extport-review-state'] = {
+      status: 'snoozed',
+      snoozedUntil: Date.now() - 1000,
+      snoozeCount: 1,
+    }
 
     root.render(<ReviewPrompt />)
     await flush()
 
-    const dismissBtn = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Dismiss review prompt"]',
+    const closeBtn = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Close review prompt"]',
     )
-    expect(dismissBtn).not.toBeNull()
+    expect(closeBtn).not.toBeNull()
 
-    await userEvent.click(dismissBtn!)
+    await userEvent.click(closeBtn!)
     await flush()
 
     expect(
       container.querySelector('[aria-label="Review Input Translator"]'),
     ).toBeNull()
-    expect(syncStore['extport-review-state']).toEqual({ status: 'dismissed' })
+    expect(syncStore['extport-review-state']).toEqual({
+      status: 'dismissed',
+      snoozeCount: 2,
+    })
   })
 })

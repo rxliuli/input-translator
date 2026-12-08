@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button'
 import { FEEDBACK_URL, reviewPrompt } from '@/lib/review'
 
 export function ReviewPrompt() {
-  const { visible, canSnooze, reviewUrl } = useReviewPrompt(reviewPrompt)
+  const { visible, reviewUrl } = useReviewPrompt(reviewPrompt)
 
   if (!visible || !reviewUrl) {
     return null
@@ -43,22 +43,13 @@ export function ReviewPrompt() {
             Send Feedback
           </a>
         </Button>
-        {canSnooze && (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => void reviewPrompt.snooze()}
-          >
-            Later
-          </Button>
-        )}
       </div>
       <Button
         variant="ghost"
         size="icon-sm"
-        onClick={() => void reviewPrompt.dismiss()}
-        aria-label="Dismiss review prompt"
-        title="Don't ask again"
+        onClick={() => void reviewPrompt.snooze()}
+        aria-label="Close review prompt"
+        title="Close"
         className="absolute top-2 right-2"
       >
         <X className="h-4 w-4" />

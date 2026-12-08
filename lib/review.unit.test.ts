@@ -1,20 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import {
-  ensureReviewInstallTime,
-  getReviewPromptMeta,
-  getStoreReviewUrl,
-  markReviewDismissed,
-  markReviewReviewed,
-  recordTranslationSuccess,
-  resetReviewThresholdCache,
-  REVIEW_MIN_AGE_MS,
-  REVIEW_MIN_TRANSLATIONS,
-  REVIEW_SNOOZE_MS,
-  REVIEW_STATE_KEY,
-  REVIEW_USAGE_KEY,
-  snoozeReviewPrompt,
-  STORE_REVIEW_URLS,
-} from './review'
+import { reviewPrompt } from './review'
+
+const DAY_MS = 24 * 60 * 60 * 1000
 
 function createMemoryArea(store: Record<string, unknown>) {
   return {
@@ -37,26 +24,25 @@ function createMemoryArea(store: Record<string, unknown>) {
   }
 }
 
-describe('input-translator review prompt logic', () => {
+describe('input-translator reviewPrompt config & migration', () => {
   const T0 = 1_700_000_000_000
   let localStore: Record<string, unknown>
   let syncStore: Record<string, unknown>
-  let localArea: ReturnType<typeof createMemoryArea>
-  let syncArea: ReturnType<typeof createMemoryArea>
 
   beforeEach(() => {
     localStore = {}
     syncStore = {}
-    localArea = createMemoryArea(localStore)
-    syncArea = createMemoryArea(syncStore)
     vi.stubGlobal('browser', {
       storage: {
-        local: localArea,
-        sync: syncArea,
+        local: createMemoryArea(localStore),
+        sync: createMemoryArea(syncStore),
       },
-      runtime: { id: 'namibphobdcighbjjojlhcflpnhobjeo' },
+      runtime: {
+        id: 'namibphobdcighbjjojlhcflpnhobjeo',
+        getURL: () => 'chrome-extension://namibphobdcighbjjojlhcflpnhobjeo/',
+      },
     })
-    resetReviewThresholdCache()
+    reviewPrompt.resetSessionCache()
   })
 
   afterEach(() => {
@@ -64,143 +50,49 @@ describe('input-translator review prompt logic', () => {
     vi.restoreAllMocks()
   })
 
-  it('initializes installedAt once and preserves it on subsequent calls', async () => {
-    const first = await ensureReviewInstallTime(T0)
-    expect(first).toEqual({ installedAt: T0, translationCount: 0 })
-
-    const second = await ensureReviewInstallTime(T0 + 60_000)
-    expect(second).toEqual({ installedAt: T0, translationCount: 0 })
-  })
-
-  it('increments translationCount up to REVIEW_MIN_TRANSLATIONS and stops writing afterward', async () => {
-    await ensureReviewInstallTime(T0)
-    localArea.set.mockClear()
-
-    for (let i = 0; i < REVIEW_MIN_TRANSLATIONS + 5; i++) {
-      await recordTranslationSuccess(T0 + i * 1000)
+  it('unlocks after 7 days and 15 translations under extport-review-usage', async () => {
+    await reviewPrompt.ensureInstalled(T0)
+    for (let i = 0; i < 15; i++) {
+      await reviewPrompt.recordAction(T0 + i * 1000)
     }
 
-    expect(localArea.set).toHaveBeenCalledTimes(REVIEW_MIN_TRANSLATIONS)
-    expect(localStore[REVIEW_USAGE_KEY]).toEqual({
-      installedAt: T0,
-      translationCount: REVIEW_MIN_TRANSLATIONS,
-    })
-  })
-
-  it('stays hidden until both min age and min translations are met', async () => {
-    await ensureReviewInstallTime(T0)
-
-    // Enough age, not enough translations
-    expect(
-      await getReviewPromptMeta(T0 + REVIEW_MIN_AGE_MS + 1000),
-    ).toMatchObject({ visible: false })
-
-    // Enough translations, not enough age
-    for (let i = 0; i < REVIEW_MIN_TRANSLATIONS; i++) {
-      await recordTranslationSuccess(T0 + i * 1000)
-    }
-    expect(
-      await getReviewPromptMeta(T0 + REVIEW_MIN_AGE_MS - 1000),
-    ).toMatchObject({ visible: false })
-
-    // Both met
-    expect(await getReviewPromptMeta(T0 + REVIEW_MIN_AGE_MS)).toEqual({
+    expect((await reviewPrompt.getMeta(T0 + 6 * DAY_MS)).visible).toBe(false)
+    expect(await reviewPrompt.getMeta(T0 + 7 * DAY_MS)).toMatchObject({
       visible: true,
       canSnooze: true,
-      translationCount: REVIEW_MIN_TRANSLATIONS,
+      actions: 15,
+      reviewUrl:
+        'https://chromewebstore.google.com/detail/namibphobdcighbjjojlhcflpnhobjeo/reviews',
     })
   })
 
-  it('hides permanently after marking reviewed or dismissed', async () => {
-    localStore[REVIEW_USAGE_KEY] = {
+  it('migrates legacy review-usage (translationCount) into extport-review-usage', async () => {
+    localStore['review-usage'] = { installedAt: T0, translationCount: 15 }
+
+    const meta = await reviewPrompt.getMeta(T0 + 7 * DAY_MS)
+    expect(meta.visible).toBe(true)
+    expect(meta.actions).toBe(15)
+    expect(localStore['extport-review-usage']).toEqual({
       installedAt: T0,
-      translationCount: REVIEW_MIN_TRANSLATIONS,
-    }
-
-    await markReviewReviewed()
-    expect(
-      await getReviewPromptMeta(T0 + REVIEW_MIN_AGE_MS * 10),
-    ).toMatchObject({ visible: false })
-
-    delete syncStore[REVIEW_STATE_KEY]
-    await markReviewDismissed()
-    expect(
-      await getReviewPromptMeta(T0 + REVIEW_MIN_AGE_MS * 10),
-    ).toMatchObject({ visible: false })
-  })
-
-  it('supports snoozing once for 14 days and disables further snoozes', async () => {
-    const eligibleAt = T0 + REVIEW_MIN_AGE_MS
-    localStore[REVIEW_USAGE_KEY] = {
-      installedAt: T0,
-      translationCount: REVIEW_MIN_TRANSLATIONS,
-    }
-
-    await snoozeReviewPrompt(eligibleAt)
-
-    // Hidden during cooldown
-    expect(
-      await getReviewPromptMeta(eligibleAt + REVIEW_SNOOZE_MS - 1000),
-    ).toMatchObject({ visible: false })
-
-    // Visible again after cooldown, without snooze button
-    expect(await getReviewPromptMeta(eligibleAt + REVIEW_SNOOZE_MS)).toEqual({
-      visible: true,
-      canSnooze: false,
-      translationCount: REVIEW_MIN_TRANSLATIONS,
+      actions: 15,
+      activeDays: [],
     })
-
-    // Calling snooze again exceeds max snoozes and permanently dismisses
-    await snoozeReviewPrompt(eligibleAt + REVIEW_SNOOZE_MS)
-    expect(
-      await getReviewPromptMeta(eligibleAt + REVIEW_SNOOZE_MS * 5),
-    ).toMatchObject({ visible: false })
+    expect(localStore['review-usage']).toBeUndefined()
   })
 
-  it('falls back to local storage when sync storage fails', async () => {
-    localStore[REVIEW_USAGE_KEY] = {
-      installedAt: T0,
-      translationCount: REVIEW_MIN_TRANSLATIONS,
-    }
-    syncArea.set.mockRejectedValueOnce(new Error('sync disabled'))
-    syncArea.get.mockRejectedValueOnce(new Error('sync disabled'))
-
-    await markReviewDismissed()
-    expect(localStore[REVIEW_STATE_KEY]).toEqual({ status: 'dismissed' })
-    expect(
-      await getReviewPromptMeta(T0 + REVIEW_MIN_AGE_MS * 2),
-    ).toMatchObject({ visible: false })
-  })
-
-  it('returns the right store review URL per browser', () => {
-    expect(getStoreReviewUrl({ browserTarget: 'chrome' })).toBe(
-      STORE_REVIEW_URLS.chrome,
+  it('auto-detects Edge from the Edge extension ID embedded in urls.edge', () => {
+    vi.stubGlobal('browser', {
+      storage: {
+        local: createMemoryArea(localStore),
+        sync: createMemoryArea(syncStore),
+      },
+      runtime: {
+        id: 'goellcedmbnelaoihnjabagfdajllejl',
+        getURL: () => 'chrome-extension://goellcedmbnelaoihnjabagfdajllejl/',
+      },
+    })
+    expect(reviewPrompt.getStoreReviewUrl()).toBe(
+      'https://microsoftedge.microsoft.com/addons/detail/goellcedmbnelaoihnjabagfdajllejl',
     )
-    expect(getStoreReviewUrl({ browserTarget: 'edge' })).toBe(
-      STORE_REVIEW_URLS.edge,
-    )
-    expect(getStoreReviewUrl({ browserTarget: 'firefox' })).toBe(
-      STORE_REVIEW_URLS.firefox,
-    )
-    expect(getStoreReviewUrl({ browserTarget: 'safari' })).toBe(
-      STORE_REVIEW_URLS.safari,
-    )
-    expect(
-      getStoreReviewUrl({
-        runtimeId: 'goellcedmbnelaoihnjabagfdajllejl',
-      }),
-    ).toBe(STORE_REVIEW_URLS.edge)
-    expect(
-      getStoreReviewUrl({
-        userAgent:
-          'Mozilla/5.0 (Windows NT 10.0) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36 Edg/120.0.0.0',
-      }),
-    ).toBe(STORE_REVIEW_URLS.edge)
-    expect(
-      getStoreReviewUrl({
-        userAgent:
-          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/120.0.0.0 Safari/537.36',
-      }),
-    ).toBe(STORE_REVIEW_URLS.chrome)
   })
 })

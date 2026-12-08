@@ -1,15 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { userEvent } from 'vitest/browser'
 import { createRoot, type Root } from 'react-dom/client'
-import {
-  resetReviewThresholdCache,
-  REVIEW_MIN_AGE_MS,
-  REVIEW_MIN_TRANSLATIONS,
-  REVIEW_STATE_KEY,
-  REVIEW_USAGE_KEY,
-} from '@/lib/review'
+import { reviewPrompt } from '@/lib/review'
 import { ReviewPrompt } from './ReviewPrompt'
 
+const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000
 const flush = () => new Promise((r) => setTimeout(r, 40))
 
 function createMemoryArea(store: Record<string, unknown>) {
@@ -47,9 +42,12 @@ describe('ReviewPrompt', () => {
         local: createMemoryArea(localStore),
         sync: createMemoryArea(syncStore),
       },
-      runtime: { id: 'namibphobdcighbjjojlhcflpnhobjeo' },
+      runtime: {
+        id: 'namibphobdcighbjjojlhcflpnhobjeo',
+        getURL: () => 'chrome-extension://namibphobdcighbjjojlhcflpnhobjeo/',
+      },
     })
-    resetReviewThresholdCache()
+    reviewPrompt.resetSessionCache()
     container = document.createElement('div')
     document.body.append(container)
     root = createRoot(container)
@@ -71,16 +69,18 @@ describe('ReviewPrompt', () => {
     ).toBeNull()
   })
 
-  it('renders when eligible and hides + persists reviewed state on click', async () => {
-    localStore[REVIEW_USAGE_KEY] = {
-      installedAt: Date.now() - REVIEW_MIN_AGE_MS - 1000,
-      translationCount: REVIEW_MIN_TRANSLATIONS,
+  it('renders when eligible (including legacy translationCount) and persists reviewed state on click', async () => {
+    localStore['review-usage'] = {
+      installedAt: Date.now() - SEVEN_DAYS_MS - 1000,
+      translationCount: 15,
     }
 
     root.render(<ReviewPrompt />)
     await flush()
 
-    const region = container.querySelector('[aria-label="Review Input Translator"]')
+    const region = container.querySelector(
+      '[aria-label="Review Input Translator"]',
+    )
     expect(region).not.toBeNull()
 
     const links = Array.from(container.querySelectorAll('a'))
@@ -98,13 +98,14 @@ describe('ReviewPrompt', () => {
     expect(
       container.querySelector('[aria-label="Review Input Translator"]'),
     ).toBeNull()
-    expect(syncStore[REVIEW_STATE_KEY]).toEqual({ status: 'reviewed' })
+    expect(syncStore['extport-review-state']).toEqual({ status: 'reviewed' })
   })
 
   it('snoozes on Later click and persists snoozeCount', async () => {
-    localStore[REVIEW_USAGE_KEY] = {
-      installedAt: Date.now() - REVIEW_MIN_AGE_MS - 1000,
-      translationCount: REVIEW_MIN_TRANSLATIONS,
+    localStore['extport-review-usage'] = {
+      installedAt: Date.now() - SEVEN_DAYS_MS - 1000,
+      actions: 15,
+      activeDays: [],
     }
 
     root.render(<ReviewPrompt />)
@@ -121,16 +122,17 @@ describe('ReviewPrompt', () => {
     expect(
       container.querySelector('[aria-label="Review Input Translator"]'),
     ).toBeNull()
-    expect(syncStore[REVIEW_STATE_KEY]).toMatchObject({
+    expect(syncStore['extport-review-state']).toMatchObject({
       status: 'snoozed',
       snoozeCount: 1,
     })
   })
 
   it('permanently dismisses when clicking the close button', async () => {
-    localStore[REVIEW_USAGE_KEY] = {
-      installedAt: Date.now() - REVIEW_MIN_AGE_MS - 1000,
-      translationCount: REVIEW_MIN_TRANSLATIONS,
+    localStore['extport-review-usage'] = {
+      installedAt: Date.now() - SEVEN_DAYS_MS - 1000,
+      actions: 15,
+      activeDays: [],
     }
 
     root.render(<ReviewPrompt />)
@@ -147,6 +149,6 @@ describe('ReviewPrompt', () => {
     expect(
       container.querySelector('[aria-label="Review Input Translator"]'),
     ).toBeNull()
-    expect(syncStore[REVIEW_STATE_KEY]).toEqual({ status: 'dismissed' })
+    expect(syncStore['extport-review-state']).toEqual({ status: 'dismissed' })
   })
 })

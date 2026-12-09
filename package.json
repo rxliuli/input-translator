@@ -35,7 +35,7 @@
     "type-fest": "^6.0.3"
   },
   "devDependencies": {
-    "@extport/wxt": "^0.0.19",
+    "@extport/wxt": "^0.0.20",
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",

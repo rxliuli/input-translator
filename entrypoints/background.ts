@@ -38,6 +38,7 @@ function getTopLanguages(
 }
 
 async function buildContextMenu() {
+  if (!browser.contextMenus) return
   await browser.contextMenus.removeAll()
 
   const settings = await getMergedSettings()
@@ -204,7 +205,8 @@ export default defineBackground(() => {
     }
   })
 
-  browser.contextMenus.onClicked.addListener(async (info, tab) => {
+  // browser.contextMenus and browser.commands are unavailable on Firefox Android
+  browser.contextMenus?.onClicked.addListener(async (info, tab) => {
     if (!tab?.id) return
 
     let langCode: string | null = null
@@ -232,7 +234,7 @@ export default defineBackground(() => {
     await translate(tab.id)
   })
 
-  browser.commands.onCommand.addListener(async (command, tab) => {
+  browser.commands?.onCommand.addListener(async (command, tab) => {
     if (command === 'translate') {
       await translate(tab!.id!)
     }

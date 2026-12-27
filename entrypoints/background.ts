@@ -8,6 +8,7 @@ import { microsoft } from '@/lib/translate/microsoft'
 import { imp } from '@/lib/translate/imp'
 import { IMP_API_BASE, IMP_ORIGIN } from '@/lib/imp'
 import { langs, defaultPopularLanguages } from '@/lib/langs'
+import { openOptionsPage } from '@/lib/openOptions'
 import { reviewPrompt } from '@/lib/review'
 
 const MENU_PREFIX = 'translate-lang-'
@@ -241,6 +242,17 @@ export default defineBackground(() => {
   })
 
   browser.action.onClicked.addListener(async (tab) => {
-    await translate(tab!.id!)
+    await openOptionsPage(
+      {
+        getOptionsUrl: () => browser.runtime.getURL('/options.html'),
+        queryTabs: (queryInfo) => browser.tabs.query(queryInfo),
+        updateTab: (tabId, props) => browser.tabs.update(tabId, props),
+        createTab: (props) => browser.tabs.create(props),
+        focusWindow: browser.windows?.update
+          ? (windowId) => browser.windows.update(windowId, { focused: true })
+          : undefined,
+      },
+      tab?.windowId,
+    )
   })
 })

@@ -97,4 +97,67 @@ describe('IndexPage timeout setting', () => {
     await flush()
     expect(input!.value).toBe('')
   })
+
+  it('renders Settings identity, Translation Triggers card, Preferences card, and footer links', async () => {
+    const heading = container.querySelector('h1')
+    expect(heading?.textContent).toContain('Input Translator')
+    expect(heading?.textContent).toContain('Settings')
+
+    const triggersSection = container.querySelector(
+      'section[aria-labelledby="triggers-heading"]',
+    )
+    expect(triggersSection).not.toBeNull()
+    expect(triggersSection!.textContent).toContain('Translation Triggers')
+    expect(triggersSection!.textContent).toContain('Triple-Space while typing')
+    expect(triggersSection!.textContent).toContain('Keyboard Shortcut')
+    expect(triggersSection!.textContent).toContain('Alt+T')
+    expect(triggersSection!.textContent).toContain('Right-Click Context Menu')
+
+    const prefsSection = container.querySelector(
+      'section[aria-labelledby="prefs-heading"]',
+    )
+    expect(prefsSection).not.toBeNull()
+    expect(prefsSection!.textContent).toContain('Translation Preferences')
+
+    const tripleSpaceSwitch =
+      triggersSection!.querySelector<HTMLButtonElement>('#triple-space')
+    expect(tripleSpaceSwitch).not.toBeNull()
+    await userEvent.click(tripleSpaceSwitch!)
+    await flush()
+    expect(store.enableTripleSpace).toBe(false)
+
+    const footer = container.querySelector('footer')
+    expect(footer?.textContent).toContain('Explore our other extensions')
+  })
+
+  it('displays active command shortcut and opens shortcut settings when available', async () => {
+    const openShortcutSettings = vi.fn(async () => {})
+    vi.stubGlobal('browser', {
+      ...(globalThis as unknown as { browser: Record<string, unknown> }).browser,
+      commands: {
+        getAll: vi.fn(async () => [
+          { name: 'translate', shortcut: 'Ctrl+Shift+Y' },
+        ]),
+        openShortcutSettings,
+      },
+      runtime: {
+        getManifest: () => ({ version: '0.7.13' }),
+      },
+    })
+
+    root.unmount()
+    root = createRoot(container)
+    root.render(<IndexPage />)
+    await flush()
+
+    expect(container.textContent).toContain('Ctrl+Shift+Y')
+    expect(container.textContent).toContain('Input Translator v0.7.13')
+
+    const shortcutsBtn = Array.from(container.querySelectorAll('button')).find(
+      (btn) => btn.textContent?.includes('Shortcuts'),
+    )
+    expect(shortcutsBtn).toBeDefined()
+    await userEvent.click(shortcutsBtn!)
+    expect(openShortcutSettings).toHaveBeenCalledTimes(1)
+  })
 })

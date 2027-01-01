@@ -9,10 +9,12 @@ on:
     branches: [main]
     paths:
       - 'package.json'
+  workflow_dispatch:
 
 jobs:
   version:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     outputs:
       changed: ${{ steps.version.outputs.changed }}
       version: ${{ steps.version.outputs.version }}
@@ -32,6 +34,7 @@ jobs:
     needs: version
     if: needs.version.outputs.changed == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
       - uses: rxliuli/setup-pnpm@v1
@@ -79,9 +82,10 @@ jobs:
 
   safari:
     needs: version
-    if: needs.version.outputs.changed == 'true'
+    if: needs.version.outputs.changed == 'true' || github.event_name == 'workflow_dispatch'
     # Xcode 27 (iOS 27 SDK) is required for App Store uploads from April 2027 (ITMS-90725).
-    runs-on: xcode-27
+    runs-on: [self-hosted, macOS, ARM64, xcode-27]
+    timeout-minutes: 15
     continue-on-error: true
     steps:
       - uses: actions/checkout@v5
